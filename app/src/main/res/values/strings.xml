@@ -78,6 +78,7 @@
 
     <!-- Settings sections -->
     <string name="section_server">Server</string>
+    <string name="section_security">Security and network</string>
     <string name="section_connection">Connection</string>
     <string name="section_display">Display</string>
     <string name="section_decode">Decode</string>
@@ -94,8 +95,18 @@
     <string name="setting_run_in_background_desc">Keep the server running after leaving the app</string>
 
     <!-- Settings: Connection -->
-    <string name="setting_require_pin">Require PIN (Beta)</string>
-    <string name="setting_require_pin_desc">Require 4-digit PIN for each new connection</string>
+    <string name="setting_require_pin">Require PIN</string>
+    <string name="setting_require_pin_desc">New devices must enter the PIN shown on this screen</string>
+    <string name="setting_require_pin_off_desc">Off: anyone on your network can play on this screen</string>
+    <string name="setting_allow_vpn">Allow Tailscale and WireGuard</string>
+    <string name="setting_allow_vpn_desc">Accept devices that connect through a VPN app on this TV</string>
+    <string name="setting_allow_routed">Allow other private networks</string>
+    <string name="setting_allow_routed_desc">Accept devices on another subnet, such as a VPN server on your router. The internet is always refused</string>
+    <string name="paired_device_unnamed">Apple device</string>
+    <string name="paired_device_desc">Paired %1$s. Connects without a PIN</string>
+    <string name="btn_forget">Forget</string>
+    <string name="dialog_forget_title">Forget %1$s?</string>
+    <string name="dialog_forget_text">It will need the PIN to connect again. Anything playing now will stop.</string>
     <string name="setting_allow_new_conn">Allow new connections</string>
     <string name="setting_allow_new_conn_desc">Drop current sender when a new one connects</string>
 

@@ -32,7 +32,9 @@ import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import androidx.media.app.NotificationCompat as MediaNotificationCompat
+import io.github.jqssun.airplay.LocalNetwork
 import io.github.jqssun.airplay.MainActivity
+import io.github.jqssun.airplay.PairedDevices
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.changes
@@ -344,6 +346,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 .filter { Prefs.all[it]?.restart == true }
                 .debounce(SERVER_RESTART_DEBOUNCE_MS)
                 .collect { _restartServer() }
+        }
+        lifecycleScope.launch {
+            var known = emptySet<String>()
+            pairedDevices.observe().collect { devices ->
+                val keys = devices.mapTo(mutableSetOf()) { it.key }
+                // a forgotten device may be playing right now, and a restart is what cuts it off.
+                // a device that only made room for a new one is not cut off
+                if ((known - keys).isNotEmpty() && (keys - known).isEmpty()) _restartServer()
+                known = keys
+            }
         }
     }
 
@@ -838,8 +850,20 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         log("Connection reset: $reason")
     }
 
+    private val pairedDevices by lazy { PairedDevices(applicationContext) }
+
+    override fun onClientPaired(deviceId: String, key: String, name: String) {
+        if (name.isNotEmpty()) return pairedDevices.rename(key, name)
+        clearPin()
+        pairedDevices.add(deviceId, key)
+    }
+
+    override fun isClientPaired(key: String) = pairedDevices.contains(key)
+
+    override fun isAddressAdmitted(local: ByteArray, remote: ByteArray) =
+        LocalNetwork.admits(local, remote, vpn = prefs[Prefs.ALLOW_VPN], routed = prefs[Prefs.ALLOW_ROUTED])
+
     override fun onDisplayPin(pin: String) {
-        if (pin.isEmpty()) return clearPin() // a sender has just paired
         if (_lastPin == pin) return
         _lastPin = pin
         pinCallback?.invoke(pin)

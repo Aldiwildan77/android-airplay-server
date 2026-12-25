@@ -13,6 +13,10 @@ interface RaopCallbackHandler {
     fun onConnectionDestroy()
     fun onConnectionReset(reason: Int)
     fun onDisplayPin(pin: String)
+    // name is empty until the sender opens its session
+    fun onClientPaired(deviceId: String, key: String, name: String)
+    fun isClientPaired(key: String): Boolean
+    fun isAddressAdmitted(local: ByteArray, remote: ByteArray): Boolean
     fun onMetadata(data: ByteArray)
     fun onCoverArt(data: ByteArray)
     fun onProgress(start: Long, curr: Long, end: Long)

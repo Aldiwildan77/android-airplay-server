@@ -102,6 +102,9 @@ object Prefs {
     val MAX_FPS = int("max_fps", 60, 1..Int.MAX_VALUE, restart = true)
     val OVERSCANNED = bool("overscanned", false, restart = true)
     val REQUIRE_PIN = bool("require_pin", true, restart = true)
+    // a restart also ends the sessions that are no longer allowed
+    val ALLOW_VPN = bool("allow_vpn", true, restart = true)
+    val ALLOW_ROUTED = bool("allow_routed", false, restart = true)
     val ALLOW_NEW_CONN = bool("allow_new_conn", true, restart = true)
     val AUDIO_LATENCY_MS = int("audio_latency_ms", -1, -1..1000, restart = true)
     val DEBUG_ENABLED = bool("debug_enabled", false)

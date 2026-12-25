@@ -33,8 +33,8 @@ android {
         applicationId = "io.github.jqssun.airplay.secure"
         minSdk = 23
         targetSdk = 37
-        versionCode = 42
-        versionName = "1.0.0"
+        versionCode = 43
+        versionName = "1.1.0"
 
         externalNativeBuild {
             cmake {
@@ -133,6 +133,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons)
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(libs.junit)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
