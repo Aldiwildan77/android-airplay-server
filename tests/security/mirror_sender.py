@@ -127,7 +127,7 @@ class Mirror:
             code, body = c.rtsp("SETUP", url, plistlib.dumps(values, fmt=plistlib.FMT_BINARY), BPLIST)
             assert code == 200, f"SETUP answered {code}"
             return plistlib.loads(body)
-        setup({"deviceID": "02:00:00:00:00:01", "name": "Test sender", "model": "iPad0,0", "ekey": ekey,
+        setup({"deviceID": c.device_id, "name": "Test sender", "model": "iPad0,0", "ekey": ekey,
                "eiv": os.urandom(16), "et": 32, "timingProtocol": "NTP", "timingPort": timing.getsockname()[1]})
         port = setup({"streams": [{"type": 110, "streamConnectionID": stream_id}]})["streams"][0]["dataPort"]
         c.rtsp("RECORD", url)

@@ -4,6 +4,7 @@ The PIN pairing maths come from pyatv, so they are independent of the code under
 """
 
 import binascii
+import hashlib
 import os
 import plistlib
 import socket
@@ -27,9 +28,12 @@ class Client:
         self.sock.settimeout(timeout)
         self.buf = b""
         self.cseq = 0
-        self.auth = LegacySRPAuthHandler(HapCredentials(b"", os.urandom(32), b"", os.urandom(8)))
+        while True:
+            self.auth = LegacySRPAuthHandler(HapCredentials(b"", os.urandom(32), b"", os.urandom(8)))
+            self.device_id = binascii.hexlify(self.auth.credentials.client_id).decode().upper()
+            if hashlib.sha1(self.device_id.encode()).digest()[0]:
+                break  # srptools drops a leading zero byte of this hash, which breaks its proof
         self.auth.initialize()
-        self.device_id = binascii.hexlify(self.auth.credentials.client_id).decode().upper()
 
     def close(self):
         self.sock.close()
