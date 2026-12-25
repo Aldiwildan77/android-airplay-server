@@ -113,18 +113,20 @@ class Client:
         """A = 0, which SRP-6a servers must refuse."""
         return self._pin_step(pk=b"\0" * 256, proof=b"\0" * 20)[0]
 
-    def pin_step3(self):
-        epk, tag = self.auth.step3()
-        return self._pin_step(epk=epk, authTag=tag)[0]
-
-    def pin_step3_without_pin(self):
-        """Step 3 made with an all-zero session key, as if step 2 had passed."""
-        key = b"\0" * 40
-        aes_key = hash_sha512("Pair-Setup-AES-Key", key)[:16]
-        iv = bytearray(hash_sha512("Pair-Setup-AES-IV", key)[:16])
+    def _seal_public_key(self, session_key):
+        """pyatv's own step 3 fails when the last IV byte is 255, so this one wraps it."""
+        aes_key = hash_sha512("Pair-Setup-AES-Key", session_key)[:16]
+        iv = bytearray(hash_sha512("Pair-Setup-AES-IV", session_key)[:16])
         iv[-1] = (iv[-1] + 1) & 0xFF
         epk, tag = aes_encrypt(modes.GCM, aes_key, bytes(iv), self.auth._auth_public)
         return self._pin_step(epk=epk, authTag=tag)[0]
+
+    def pin_step3(self):
+        return self._seal_public_key(binascii.unhexlify(self.auth.session.key))
+
+    def pin_step3_without_pin(self):
+        """Step 3 made with an all-zero session key, as if step 2 had passed."""
+        return self._seal_public_key(b"\0" * 40)
 
     def pair(self, pin):
         for step in (lambda: self.pin_step1(pin), self.pin_step2, self.pin_step3):
