@@ -283,9 +283,21 @@ static void _mirror_video_running(void *cls, bool running) {
 static void _register_client(void *cls, const char *device_id, const char *pk_str, const char *name) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
     (void)device_id; (void)name;
-    if (ctx->registered_count >= 16) return;
+    /* paired: an empty PIN takes the PIN off the screen */
+    JNIEnv *env = _get_env(ctx);
+    if (env) {
+        jstring none = (*env)->NewStringUTF(env, "");
+        (*env)->CallVoidMethod(env, ctx->callback_obj, ctx->on_display_pin, none);
+        (*env)->DeleteLocalRef(env, none);
+    }
     for (int i = 0; i < ctx->registered_count; i++) {
         if (ctx->registered_keys[i] && strcmp(ctx->registered_keys[i], pk_str) == 0) return;
+    }
+    if (ctx->registered_count == 16) {
+        /* full: forget the oldest, or the newly paired client would be refused */
+        free(ctx->registered_keys[0]);
+        memmove(ctx->registered_keys, ctx->registered_keys + 1, 15 * sizeof(ctx->registered_keys[0]));
+        ctx->registered_count--;
     }
     ctx->registered_keys[ctx->registered_count++] = strdup(pk_str);
     LOGI("registered client pk (slot %d)", ctx->registered_count);
@@ -303,7 +315,7 @@ static bool _check_register(void *cls, const char *pk_str) {
 
 static void _video_play(void *cls, const char *location, const float start_position) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
-    LOGI("video_play: %s @ %.2fs", location ? location : "(null)", start_position);
+    LOGI("video_play @ %.2fs", start_position);
     pthread_mutex_lock(&ctx->playback_info_lock);
     ctx->play_ready = 0;
     pthread_mutex_unlock(&ctx->playback_info_lock);

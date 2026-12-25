@@ -51,6 +51,7 @@ class VideoDownloader(private val context: Context) {
         _progress.value = -1
         val file = File(context.cacheDir, TEMP_NAME)
         val t = Transformer.Builder(context)
+            .setUsePlatformDiagnostics(false)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, result: ExportResult) {
                     _reset()
