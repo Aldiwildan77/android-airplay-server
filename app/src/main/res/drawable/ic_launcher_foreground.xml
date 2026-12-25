@@ -5,28 +5,18 @@
     android:viewportHeight="960">
     <group
         android:pivotX="480"
-        android:pivotY="480"
-        android:scaleX="0.5"
-        android:scaleY="0.5">
-        <!-- shadow layer -->
-        <group
-            android:translateX="16"
-            android:translateY="16">
-            <path
-                android:fillColor="#C0C0C0"
-                android:pathData="m240,840 l240,-240 l240,240L240,840ZM80,680v-480q0,-33 23.5,-56.5T160,120h640q33,0 56.5,23.5T880,200v480q0,33 -23.5,56.5T800,760H680v-80h120v-480H160v480h120v80H160q-33,0 -56.5,-23.5T80,680Zm400,-200Z" />
-        </group>
-        <!-- middle layer -->
-        <group
-            android:translateX="12"
-            android:translateY="12">
-            <path
-                android:fillColor="#9E9E9E"
-                android:pathData="m240,840 l240,-240 l240,240L240,840ZM80,680v-480q0,-33 23.5,-56.5T160,120h640q33,0 56.5,23.5T880,200v480q0,33 -23.5,56.5T800,760H680v-80h120v-480H160v480h120v80H160q-33,0 -56.5,-23.5T80,680Zm400,-200Z" />
-        </group>
-        <!-- main layer -->
+        android:pivotY="525"
+        android:scaleX="0.44"
+        android:scaleY="0.44"
+        android:translateY="-45">
         <path
-            android:fillColor="#424242"
-            android:pathData="m240,840 l240,-240 l240,240L240,840ZM80,680v-480q0,-33 23.5,-56.5T160,120h640q33,0 56.5,23.5T880,200v480q0,33 -23.5,56.5T800,760H680v-80h120v-480H160v480h120v80H160q-33,0 -56.5,-23.5T80,680Zm400,-200Z" />
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="58"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M250,690H200q-50,0 -50,-50V290q0,-50 50,-50H760q50,0 50,50V640q0,50 -50,50H710" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M480,565 L672,793 Q684,810 662,810 H298 Q276,810 288,793 Z" />
     </group>
 </vector>
