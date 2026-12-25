@@ -1,5 +1,7 @@
 # AirPlay Receiver for Android
 
+![How AirPlay reaches the TV: a device connects, passes the network check and the PIN or pairing check, and the app plays its picture, sound or video on the TV](docs/architecture.png)
+
 [![Stars](https://img.shields.io/github/stars/jqssun/android-airplay-server)](https://github.com/jqssun/android-airplay-server)
 [![GitHub](https://img.shields.io/github/downloads/jqssun/android-airplay-server/total?label=GitHub&logo=GitHub)](https://github.com/jqssun/android-airplay-server/releases)
 [![license](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/jqssun/android-airplay-server/blob/main/LICENSE)
@@ -27,7 +29,8 @@ A fully featured free and open-source implementation of AirPlay for Android that
 - Music playback with track information, cover art, and remote controls
 - Support for Android TV with directional pad navigation and seeking controls
 - Support for Picture-in-Picture, automatic resolution and mode switching
-- Optional PIN authentication
+- PIN pairing, on by default: a device enters the PIN once, stays paired across restarts, and can be removed in the settings
+- Connections only from the same network, Tailscale or WireGuard, never from the internet
 - Video resolution, overscan, and frame rate control
 - Audio latency control and support for software decoder fallback
 - Debug overlay with real-time statistics (FPS, bitrate, codec, resolution, frame count, audio volume, etc.)
