@@ -11,7 +11,9 @@ set(UXPLAY_LIB third_party/UxPlay/lib)
 
 # ---------- OpenSSL (built from source via openssl-cmake) ----------
 set(BUILD_OPENSSL ON CACHE BOOL "" FORCE)
-set(OPENSSL_BUILD_VERSION "3.4.4" CACHE STRING "" FORCE)
+set(OPENSSL_BUILD_VERSION "3.4.8" CACHE STRING "" FORCE)
+# from openssl-3.4.8.tar.gz.sha256 on the official release page
+set(OPENSSL_BUILD_HASH "9de9ce2f29e584044ae07ab93fc601637be01fdc91d109c5a655ec7419e6022b" CACHE STRING "" FORCE)
 set(CROSS_ANDROID ON CACHE BOOL "" FORCE)
 string(REGEX MATCH "[0-9]+" AIRPLAY_ANDROID_API "${ANDROID_PLATFORM}")
 set(OPENSSL_PARAMS "-D__ANDROID_API__=${AIRPLAY_ANDROID_API}" CACHE STRING "" FORCE)

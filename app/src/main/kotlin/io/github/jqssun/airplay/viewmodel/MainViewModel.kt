@@ -9,6 +9,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import io.github.jqssun.airplay.PairedDevice
+import io.github.jqssun.airplay.PairedDevices
 import io.github.jqssun.airplay.Pref
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.audio.TrackInfo
@@ -117,6 +119,11 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     } as StateFlow<T>
 
     fun <T : Any> set(p: Pref<T>, v: T) { p.write(prefs, v) }
+
+    private val _paired = PairedDevices(app)
+    val pairedDevices: StateFlow<List<PairedDevice>> =
+        _paired.observe().stateIn(viewModelScope, SharingStarted.Eagerly, _paired.list())
+    fun forgetDevice(device: PairedDevice) = _paired.forget(device.key)
 
     private val _debugInfo = MutableStateFlow(DebugInfo())
     val debugInfo: StateFlow<DebugInfo> = _debugInfo.asStateFlow()

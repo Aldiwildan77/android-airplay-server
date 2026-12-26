@@ -72,7 +72,10 @@ class AirPlayVideoPlayer(private val context: Context) {
     fun play(location: String, startPositionSeconds: Float) = mainHandler.post {
         // recycling must not report the stopped sentinel: senders poll right after /play
         _stopInternal(reportStopped = false)
-        val p = ExoPlayer.Builder(context).build().also {
+        val p = ExoPlayer.Builder(context)
+            // keep playback statistics out of Android's media metrics
+            .setUsePlatformDiagnostics(false)
+            .build().also {
             it.addListener(_listener)
             pendingSurface?.let { s -> it.setVideoSurface(s) }
             it.volume = clientGain
@@ -86,7 +89,8 @@ class AirPlayVideoPlayer(private val context: Context) {
     }
 
     fun scrub(positionSeconds: Float) = mainHandler.post {
-        player?.seekTo((positionSeconds * 1000).toLong())
+        if (!positionSeconds.isFinite()) return@post
+        player?.seekTo((positionSeconds * 1000).toLong().coerceAtLeast(0))
     }
 
     // coalesces the seek spam from drag-seeking
@@ -97,10 +101,11 @@ class AirPlayVideoPlayer(private val context: Context) {
 
     fun setRate(rate: Float) = mainHandler.post {
         val p = player ?: return@post
+        if (!rate.isFinite()) return@post
         if (rate <= 0f) {
             p.playWhenReady = false
         } else {
-            p.playbackParameters = PlaybackParameters(rate.coerceAtLeast(0.1f))
+            p.playbackParameters = PlaybackParameters(rate.coerceIn(0.1f, MAX_RATE))
             p.playWhenReady = true
         }
     }
@@ -189,5 +194,6 @@ class AirPlayVideoPlayer(private val context: Context) {
     companion object {
         private const val TAG = "AirPlayVideoPlayer"
         private const val REPORT_INTERVAL_MS = 250L
+        private const val MAX_RATE = 8f
     }
 }

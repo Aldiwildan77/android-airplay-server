@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import io.github.jqssun.airplay.renderer.DecoderSelector.Companion.videoCaps
@@ -15,6 +16,7 @@ class VideoRenderer(ctx: Context) {
     val selector = DecoderSelector(ctx)
     private var avcDecoder: MediaCodecInfo? = null
     private var hevcDecoder: MediaCodecInfo? = null
+    private var requestedFps = 0
     private var maxFps = 0
     private var codec: MediaCodec? = null
     private var displaySurface: Surface? = null
@@ -30,6 +32,15 @@ class VideoRenderer(ctx: Context) {
     @Volatile var codecName = ""; private set
     @Volatile var droppedFrames = 0L; private set
     @Volatile var framePacingJitterUs = 0L; private set
+
+    // decoder draws straight to the screen instead of through the GPU. TVs often limit app graphics
+    // to 1080p, so this is the only way to show 4K, and it saves a copy of every frame.
+    // some TVs give the video plane only to a codec configured on a display surface, so a codec that
+    // started without one stays with the pipeline
+    var directOutput = true
+    private var direct = false
+    private val held = ArrayList<Pair<ByteArray, Long>>()
+    private var heldSince = 0L
 
     var enforceSdr = true
     var keyAllowFrameDrop = true
@@ -55,21 +66,36 @@ class VideoRenderer(ctx: Context) {
         stopCodec()
     }
 
-    // doesn't restart codec; decoder renders into pipeline's own persistent surface
+    // never restarts the codec: a sender only sends a new keyframe when it reconnects
     fun setSurface(surface: Surface) = synchronized(lock) {
+        // same surface means a resize, which the system scales by itself in direct mode
+        val moved = surface !== displaySurface
         displaySurface = surface
-        pipeline.setDisplaySurface(surface)
+        if (!direct) pipeline.setDisplaySurface(surface)
+        else if (moved) _redirect(surface)
     }
 
     fun clearSurface(surface: Surface) = synchronized(lock) {
         if (displaySurface !== surface) return@synchronized
         displaySurface = null
-        pipeline.setDisplaySurface(null)
+        if (!direct) pipeline.setDisplaySurface(null)
+        // no display: keep decoding into the pipeline so the picture is there on return
+        else pipeline.inputSurface?.let(::_redirect)
+    }
+
+    private fun _redirect(target: Surface) {
+        try {
+            codec?.setOutputSurface(target)
+        } catch (e: Exception) {
+            Log.w(TAG, "codec refused the new surface, resetting", e)
+            stopCodec()
+        }
     }
 
     fun selectDecoders(w: Int, h: Int, fps: Int, h265: Boolean?): Boolean = synchronized(lock) {
         avcDecoder = selector.avc()
         hevcDecoder = if (h265 != false) selector.hevc(avcDecoder, w, h, fps, force = h265 == true) else null
+        requestedFps = fps
         maxFps = fps
         Log.i(TAG, "decoders: avc=${avcDecoder?.name} hevc=${hevcDecoder?.name}")
         hevcDecoder != null
@@ -83,6 +109,16 @@ class VideoRenderer(ctx: Context) {
                     .getOrDefault(1920 to 1080)
             }
             .reduceOrNull { (w1, h1), (w2, h2) -> minOf(w1, w2) to minOf(h1, h2) } ?: (1920 to 1080)
+
+    // strict decoders refuse to start above their rate limit, which leaves the screen black
+    fun limitFps(w: Int, h: Int): Int = synchronized(lock) {
+        val supported = requestedFps <= SAFE_FPS ||
+            listOfNotNull(avcDecoder?.let { it to DecoderSelector.AVC }, hevcDecoder?.let { it to DecoderSelector.HEVC })
+                .all { (info, mime) -> selector.canMeet(info, mime, w, h, requestedFps) }
+        maxFps = if (supported) requestedFps else SAFE_FPS
+        if (!supported) Log.w(TAG, "decoder cannot do ${w}x$h at $requestedFps fps, using $maxFps")
+        maxFps
+    }
 
     // codec per mirror session; pipeline persists across sessions
     fun startSession() = synchronized(lock) { _resetStats() }
@@ -114,7 +150,7 @@ class VideoRenderer(ctx: Context) {
     private fun _emitBenchmarkLine() {
         val msg = "fps=$fps bitrate=${bitrateBps / 1000}kbps " +
             "jitter=${framePacingJitterUs}us frames=$frameCount " +
-            "dropped=$droppedFrames codec=$codecName " +
+            "dropped=$droppedFrames direct=$direct codec=$codecName " +
             "res=${videoWidth}x${videoHeight}"
         Log.i(BENCH_TAG, msg)
         benchmarkLogCallback?.invoke(msg)
@@ -127,15 +163,28 @@ class VideoRenderer(ctx: Context) {
 
             if (codec == null || isH265 != currentH265) {
                 // a stale reference frame decodes to corruption, so wait for a keyframe to (re)start
-                if (!_isKeyframe(data, isH265)) {
+                if (held.isEmpty() && !_isKeyframe(data, isH265)) {
                     if (codec != null) stopCodec()
                     return
                 }
-                stopCodec()
+                if (held.isEmpty()) {
+                    stopCodec()
+                    heldSince = SystemClock.elapsedRealtime()
+                }
+                held += data to ntpTimeNs
+                // the screen for a new session opens just after its first frame
+                if (directOutput && displaySurface?.isValid != true &&
+                    SystemClock.elapsedRealtime() - heldSince < DISPLAY_WAIT_MS) return
             }
 
             try {
-                if (codec == null) startCodec(isH265)
+                if (codec == null) {
+                    startCodec(isH265)
+                    val frames = held.toList()
+                    held.clear()
+                    frames.forEach { (d, t) -> _feedToCodec(d, t); drainOutput() }
+                    return
+                }
                 _feedToCodec(data, ntpTimeNs)
                 drainOutput()
             } catch (e: Exception) {
@@ -188,12 +237,25 @@ class VideoRenderer(ctx: Context) {
     private fun startCodec(h265: Boolean) {
         pipeline.start()
         pipeline.setVideoSize(videoWidth, videoHeight)
-        val s = pipeline.inputSurface ?: return
         currentH265 = h265
         val mime = if (h265) DecoderSelector.HEVC else DecoderSelector.AVC
         val info = (if (h265) hevcDecoder else avcDecoder) ?: error("no decoder selected for $mime")
 
         firstFrameQueued = false
+        val screen = displaySurface?.takeIf { directOutput && it.isValid }
+        if (screen != null) {
+            pipeline.detachDisplay()
+            try {
+                _startWithLadder(info, mime, screen, h265)
+                direct = true
+                Log.i(TAG, "Video codec started on the display: $mime ${videoWidth}x${videoHeight} ($codecName)")
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "direct output failed, using the pipeline", e)
+                pipeline.setDisplaySurface(screen)
+            }
+        }
+        val s = pipeline.inputSurface ?: return
         try {
             _startWithLadder(info, mime, s, h265)
         } catch (e: Exception) {
@@ -263,6 +325,12 @@ class VideoRenderer(ctx: Context) {
             } catch (_: Exception) {}
         }
         codec = null
+        held.clear()
+        if (direct) {
+            direct = false
+            pipeline.forgetFrame()
+            displaySurface?.let(pipeline::setDisplaySurface)
+        }
     }
 
     private fun drainOutput() {
@@ -321,6 +389,8 @@ class VideoRenderer(ctx: Context) {
     companion object {
         private const val TAG = "VideoRenderer"
         private const val BENCH_TAG = "BENCHMARK"
+        private const val SAFE_FPS = 60
+        private const val DISPLAY_WAIT_MS = 1500L
         private const val FEED_WAIT_US = 20_000L
         private const val FEED_RETRIES = 10
         private const val FIRST_FEED_RETRIES = 50

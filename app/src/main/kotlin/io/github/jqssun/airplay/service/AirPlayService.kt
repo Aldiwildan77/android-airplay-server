@@ -32,7 +32,9 @@ import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import androidx.media.app.NotificationCompat as MediaNotificationCompat
+import io.github.jqssun.airplay.LocalNetwork
 import io.github.jqssun.airplay.MainActivity
+import io.github.jqssun.airplay.PairedDevices
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.changes
@@ -345,6 +347,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 .debounce(SERVER_RESTART_DEBOUNCE_MS)
                 .collect { _restartServer() }
         }
+        lifecycleScope.launch {
+            var known = emptySet<String>()
+            pairedDevices.observe().collect { devices ->
+                val keys = devices.mapTo(mutableSetOf()) { it.key }
+                // a forgotten device may be playing right now, and a restart is what cuts it off.
+                // a device that only made room for a new one is not cut off
+                if ((known - keys).isNotEmpty() && (keys - known).isEmpty()) _restartServer()
+                known = keys
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -405,6 +417,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         val aac = prefs[Prefs.AAC_ENABLED]
 
         videoRenderer.enforceSdr = prefs[Prefs.ENFORCE_SDR]
+        videoRenderer.directOutput = prefs[Prefs.DIRECT_VIDEO]
         videoRenderer.keyAllowFrameDrop = prefs[Prefs.KEY_ALLOW_FRAME_DROP]
         videoRenderer.selector.maxOperatingRate = Prefs.forced(prefs[Prefs.OPERATING_RATE])
         videoRenderer.benchmarkLog = prefs[Prefs.BENCHMARK_LOG]
@@ -419,7 +432,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         NativeBridge.nativeSetLang(nativeHandle, ConfigurationCompat.getLocales(resources.configuration).toLanguageTags().replace(',', ':'))
         NativeBridge.nativeSetFeature(nativeHandle, NativeBridge.FT_MIRROR, advertiseMirroring)
         NativeBridge.nativeSetFeature(nativeHandle, NativeBridge.FT_AUDIO, advertiseAudio)
-        NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", maxFps)
         NativeBridge.nativeSetPlist(nativeHandle, "overscanned", if (overscanned) 1 else 0)
         if (audioLatencyMs >= 0) {
             NativeBridge.nativeSetPlist(nativeHandle, "audio_delay_micros", audioLatencyMs * 1000)
@@ -431,7 +443,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         videoRenderer.setResolution(w, h)
         _videoResolution.value = "${w}x${h}"
         _videoAspect.value = w.toFloat() / h
-        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, maxFps)
+        val fps = videoRenderer.limitFps(w, h)
+        NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", fps)
+        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, fps)
 
         val requestedPort = prefs[Prefs.SERVER_PORT]
         val port = NativeBridge.nativeStart(nativeHandle, requestedPort)
@@ -496,7 +510,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         if (nativeHandle == 0L || _serverState.value != ServerState.RUNNING) return
         if (!_orientationFollowsDevice()) return
         val (w, h) = _displaySize()
-        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, prefs[Prefs.MAX_FPS])
+        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, videoRenderer.limitFps(w, h))
         log("Advertising ${w}x${h} from next session")
     }
 
@@ -663,7 +677,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         airPlayVideoPlayer.play(location, startPositionSeconds)
         // claim media-button routing for keys that arrive as media-session events
         mediaSession?.isActive = true
-        log("AirPlay Video play: $location @ ${startPositionSeconds}s")
+        // the address identifies what is being watched, so it stays out of the saved log
+        log("AirPlay Video play @ ${startPositionSeconds}s")
     }
 
     override fun onVideoScrub(positionSeconds: Float) {
@@ -834,6 +849,19 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onConnectionReset(reason: Int) {
         log("Connection reset: $reason")
     }
+
+    private val pairedDevices by lazy { PairedDevices(applicationContext) }
+
+    override fun onClientPaired(deviceId: String, key: String, name: String) {
+        if (name.isNotEmpty()) return pairedDevices.rename(key, name)
+        clearPin()
+        pairedDevices.add(deviceId, key)
+    }
+
+    override fun isClientPaired(key: String) = pairedDevices.contains(key)
+
+    override fun isAddressAdmitted(local: ByteArray, remote: ByteArray) =
+        LocalNetwork.admits(local, remote, vpn = prefs[Prefs.ALLOW_VPN], routed = prefs[Prefs.ALLOW_ROUTED])
 
     override fun onDisplayPin(pin: String) {
         if (_lastPin == pin) return

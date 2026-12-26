@@ -1,4 +1,5 @@
 [versions]
+junit = "4.13.2"
 agp = "9.4.1"
 kotlin = "2.2.10"
 ksp = "2.3.12"
@@ -14,6 +15,7 @@ media3 = "1.11.1"
 oboe = "1.9.3"
 
 [libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
 androidx-lifecycle-runtime = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }

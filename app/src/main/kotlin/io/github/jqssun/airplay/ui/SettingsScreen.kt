@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -27,12 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.jqssun.airplay.PairedDevice
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.appSettingsIntent
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.roundToInt
 
 @Composable
@@ -53,6 +57,8 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val maxFps by viewModel.pref(Prefs.MAX_FPS).collectAsState()
     val overscanned by viewModel.pref(Prefs.OVERSCANNED).collectAsState()
     val requirePin by viewModel.pref(Prefs.REQUIRE_PIN).collectAsState()
+    val allowVpn by viewModel.pref(Prefs.ALLOW_VPN).collectAsState()
+    val allowRouted by viewModel.pref(Prefs.ALLOW_ROUTED).collectAsState()
     val allowNewConn by viewModel.pref(Prefs.ALLOW_NEW_CONN).collectAsState()
     val usbOnly by viewModel.pref(Prefs.USB_ONLY).collectAsState()
     val autoStart by viewModel.pref(Prefs.AUTO_START).collectAsState()
@@ -116,7 +122,32 @@ fun SettingsScreen(viewModel: MainViewModel) {
             onCheckedChange = { viewModel.set(Prefs.RUN_IN_BACKGROUND, it) }
         )
 
-        SectionHeader(stringResource(R.string.section_connection))
+        SectionHeader(stringResource(R.string.section_security))
+
+        SettingSwitch(
+            title = stringResource(R.string.setting_require_pin),
+            description = stringResource(
+                if (requirePin) R.string.setting_require_pin_desc else R.string.setting_require_pin_off_desc
+            ),
+            checked = requirePin,
+            onCheckedChange = { viewModel.set(Prefs.REQUIRE_PIN, it) }
+        )
+
+        PairedDeviceList(viewModel)
+
+        SettingSwitch(
+            title = stringResource(R.string.setting_allow_vpn),
+            description = stringResource(R.string.setting_allow_vpn_desc),
+            checked = allowVpn,
+            onCheckedChange = { viewModel.set(Prefs.ALLOW_VPN, it) }
+        )
+
+        SettingSwitch(
+            title = stringResource(R.string.setting_allow_routed),
+            description = stringResource(R.string.setting_allow_routed_desc),
+            checked = allowRouted,
+            onCheckedChange = { viewModel.set(Prefs.ALLOW_ROUTED, it) }
+        )
 
         SettingSegmented(
             title = stringResource(R.string.setting_discovery),
@@ -129,12 +160,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
             onValueChange = { viewModel.set(Prefs.USB_ONLY, it) }
         )
 
-        SettingSwitch(
-            title = stringResource(R.string.setting_require_pin),
-            description = stringResource(R.string.setting_require_pin_desc),
-            checked = requirePin,
-            onCheckedChange = { viewModel.set(Prefs.REQUIRE_PIN, it) }
-        )
+        SectionHeader(stringResource(R.string.section_connection))
 
         SettingSwitch(
             title = stringResource(R.string.setting_allow_new_conn),
@@ -735,4 +761,55 @@ private fun SettingSwitch(
         supportingContent = { Text(description) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) }
     )
+}
+
+@Composable
+private fun PairedDeviceList(viewModel: MainViewModel) {
+    val devices by viewModel.pairedDevices.collectAsState()
+    var forgetting by remember { mutableStateOf<PairedDevice?>(null) }
+    val dates = remember { DateFormat.getDateInstance() }
+    val unnamed = stringResource(R.string.paired_device_unnamed)
+
+    devices.asReversed().forEach { device ->
+        key(device.key) {
+            ListItem(
+                modifier = Modifier
+                    .dpadFocus(RectangleShape)
+                    .clickable(role = Role.Button) { forgetting = device },
+                headlineContent = { Text(device.name.ifEmpty { unnamed }) },
+                supportingContent = {
+                    Text(stringResource(R.string.paired_device_desc, dates.format(Date(device.pairedAt))))
+                },
+                trailingContent = {
+                    Text(
+                        stringResource(R.string.btn_forget),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            )
+        }
+    }
+
+    forgetting?.let { device ->
+        AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text(stringResource(R.string.dialog_forget_title, device.name.ifEmpty { unnamed })) },
+            text = { Text(stringResource(R.string.dialog_forget_text)) },
+            confirmButton = {
+                TextButton(
+                    modifier = Modifier.dpadFocus(),
+                    onClick = {
+                        viewModel.forgetDevice(device)
+                        forgetting = null
+                    }
+                ) { Text(stringResource(R.string.btn_forget)) }
+            },
+            dismissButton = {
+                TextButton(modifier = Modifier.dpadFocus(), onClick = { forgetting = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
 }

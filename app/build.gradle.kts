@@ -11,7 +11,7 @@ val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
 
-val allAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val allAbis = listOf("arm64-v8a", "armeabi-v7a")
 
 android {
     namespace = "io.github.jqssun.airplay"
@@ -30,11 +30,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.jqssun.airplay"
+        applicationId = "io.github.jqssun.airplay.secure"
         minSdk = 23
         targetSdk = 37
-        versionCode = 36
-        versionName = "0.0.36"
+        versionCode = 43
+        versionName = "1.1.0"
 
         externalNativeBuild {
             cmake {
@@ -133,6 +133,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons)
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(libs.junit)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

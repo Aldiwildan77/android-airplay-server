@@ -35,9 +35,7 @@ void android_callbacks_init(android_callback_ctx_t *ctx, JNIEnv *env, jobject ca
     ctx->callback_obj = (*env)->NewGlobalRef(env, callback_obj);
     ctx->h265_enabled = 1;
     ctx->require_pin = 0;
-    ctx->registered_count = 0;
     ctx->audio_engine = NULL;
-    memset(ctx->registered_keys, 0, sizeof(ctx->registered_keys));
 
     pthread_mutex_init(&ctx->playback_info_lock, NULL);
     pthread_cond_init(&ctx->play_ready_cond, NULL);
@@ -59,6 +57,10 @@ void android_callbacks_init(android_callback_ctx_t *ctx, JNIEnv *env, jobject ca
     ctx->on_conn_destroy = (*env)->GetMethodID(env, cls, "onConnectionDestroy", "()V");
     ctx->on_conn_reset = (*env)->GetMethodID(env, cls, "onConnectionReset", "(I)V");
     ctx->on_display_pin = (*env)->GetMethodID(env, cls, "onDisplayPin", "(Ljava/lang/String;)V");
+    ctx->on_client_paired = (*env)->GetMethodID(env, cls, "onClientPaired",
+                                                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    ctx->is_client_paired = (*env)->GetMethodID(env, cls, "isClientPaired", "(Ljava/lang/String;)Z");
+    ctx->is_address_admitted = (*env)->GetMethodID(env, cls, "isAddressAdmitted", "([B[B)Z");
     ctx->on_metadata = (*env)->GetMethodID(env, cls, "onMetadata", "([B)V");
     ctx->on_coverart = (*env)->GetMethodID(env, cls, "onCoverArt", "([B)V");
     ctx->on_progress = (*env)->GetMethodID(env, cls, "onProgress", "(JJJ)V");
@@ -77,11 +79,6 @@ void android_callbacks_destroy(android_callback_ctx_t *ctx, JNIEnv *env) {
         (*env)->DeleteGlobalRef(env, ctx->callback_obj);
         ctx->callback_obj = NULL;
     }
-    for (int i = 0; i < ctx->registered_count; i++) {
-        free(ctx->registered_keys[i]);
-        ctx->registered_keys[i] = NULL;
-    }
-    ctx->registered_count = 0;
     pthread_cond_destroy(&ctx->play_ready_cond);
     pthread_mutex_destroy(&ctx->playback_info_lock);
 }
@@ -280,30 +277,80 @@ static void _mirror_video_running(void *cls, bool running) {
     LOGI("mirror running: %d", running);
     (*env)->CallVoidMethod(env, ctx->callback_obj, ctx->on_mirror_running, (jboolean)running);
 }
+/* names come from the network and may not be valid UTF-8, which NewStringUTF requires */
+static jstring _safe_string(JNIEnv *env, const char *text) {
+    char clean[256];
+    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)(text ? text : ""); *p; ) {
+        int extra = *p < 0x80 ? 0 : (*p & 0xE0) == 0xC0 ? 1 : (*p & 0xF0) == 0xE0 ? 2 : -1;
+        int ok = extra >= 0;
+        for (int i = 1; ok && i <= extra; i++) ok = (p[i] & 0xC0) == 0x80;
+        if (!ok) { p++; continue; }
+        if (n + extra + 1 >= sizeof(clean)) break;
+        for (int i = 0; i <= extra; i++) clean[n++] = (char)*p++;
+    }
+    clean[n] = 0;
+    return (*env)->NewStringUTF(env, clean);
+}
+
 static void _register_client(void *cls, const char *device_id, const char *pk_str, const char *name) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
-    (void)device_id; (void)name;
-    if (ctx->registered_count >= 16) return;
-    for (int i = 0; i < ctx->registered_count; i++) {
-        if (ctx->registered_keys[i] && strcmp(ctx->registered_keys[i], pk_str) == 0) return;
-    }
-    ctx->registered_keys[ctx->registered_count++] = strdup(pk_str);
-    LOGI("registered client pk (slot %d)", ctx->registered_count);
+    /* a sender that came in while the PIN was off has not earned lasting trust */
+    if (!ctx->require_pin || !pk_str) return;
+    JNIEnv *env = _get_env(ctx);
+    if (!env) return;
+    jstring jid = _safe_string(env, device_id);
+    jstring jpk = _safe_string(env, pk_str);
+    jstring jname = _safe_string(env, name);
+    (*env)->CallVoidMethod(env, ctx->callback_obj, ctx->on_client_paired, jid, jpk, jname);
+    (*env)->DeleteLocalRef(env, jid);
+    (*env)->DeleteLocalRef(env, jpk);
+    (*env)->DeleteLocalRef(env, jname);
 }
 
 static bool _check_register(void *cls, const char *pk_str) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
-    for (int i = 0; i < ctx->registered_count; i++) {
-        if (ctx->registered_keys[i] && strcmp(ctx->registered_keys[i], pk_str) == 0) return true;
+    JNIEnv *env = _get_env(ctx);
+    if (!env || !pk_str) return false;
+    jstring jpk = _safe_string(env, pk_str);
+    jboolean known = (*env)->CallBooleanMethod(env, ctx->callback_obj, ctx->is_client_paired, jpk);
+    (*env)->DeleteLocalRef(env, jpk);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return false;
     }
-    return false;
+    return known == JNI_TRUE;
+}
+
+static jbyteArray _byte_array(JNIEnv *env, const unsigned char *data, int len) {
+    jbyteArray array = (*env)->NewByteArray(env, len);
+    if (array) (*env)->SetByteArrayRegion(env, array, 0, len, (const jbyte *)data);
+    return array;
+}
+
+static bool _admit_address(void *cls, const unsigned char *local, int locallen,
+                           const unsigned char *remote, int remotelen) {
+    android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
+    JNIEnv *env = _get_env(ctx);
+    if (!env || !local || !remote) return false;
+    jbyteArray jlocal = _byte_array(env, local, locallen);
+    jbyteArray jremote = _byte_array(env, remote, remotelen);
+    jboolean ok = jlocal && jremote &&
+        (*env)->CallBooleanMethod(env, ctx->callback_obj, ctx->is_address_admitted, jlocal, jremote);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        ok = JNI_FALSE;
+    }
+    (*env)->DeleteLocalRef(env, jlocal);
+    (*env)->DeleteLocalRef(env, jremote);
+    return ok == JNI_TRUE;
 }
 
 /* --- AirPlay Video (HLS) playback callbacks --- */
 
 static void _video_play(void *cls, const char *location, const float start_position) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
-    LOGI("video_play: %s @ %.2fs", location ? location : "(null)", start_position);
+    LOGI("video_play @ %.2fs", start_position);
     pthread_mutex_lock(&ctx->playback_info_lock);
     ctx->play_ready = 0;
     pthread_mutex_unlock(&ctx->playback_info_lock);
@@ -423,6 +470,7 @@ void android_callbacks_fill(raop_callbacks_t *cbs, android_callback_ctx_t *ctx) 
     cbs->on_video_playlist_remove = _video_playlist_remove;
     if (ctx->require_pin) {
         cbs->check_register = _check_register;
+        cbs->admit_address = _admit_address;
         cbs->register_client = _register_client;
     }
 }
